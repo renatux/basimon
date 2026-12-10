@@ -110,6 +110,7 @@ class UsageBar extends St.Widget {
 });
 
 // Formata bytes/segundo de forma compacta (ex.: "1.2MB/s", "340KB/s").
+// Usada só no menu suspenso (texto livre, não precisa de largura fixa).
 function formatRate(bytesPerSec) {
     const b = Math.max(0, bytesPerSec);
     if (b > 999 * 1024 * 1024)
@@ -119,6 +120,27 @@ function formatRate(bytesPerSec) {
     if (b > 999)
         return (b / 1024).toFixed(0) + 'KB/s';
     return Math.round(b) + 'B/s';
+}
+
+// Formata a taxa com largura SEMPRE fixa em 8 caracteres ("DD.DKB/s" ou
+// "DD.DMB/s"), trocando de unidade conforme a magnitude (como o
+// formatRate normal faz), mas SÓ entre KB/s e MB/s — nunca B/s nem GB/s,
+// porque "KB/s" e "MB/s" têm o mesmo tamanho (4 caracteres cada),
+// garantindo que o texto nunca muda de comprimento total mesmo trocando
+// de unidade. Isso preserva precisão no tráfego baixo comum (ficaria
+// tudo "00.0MB/s" se fosse sempre MB/s) sem reintroduzir o jitter.
+// Usada só no indicador do painel: como o texto nunca muda de tamanho,
+// o label não precisa de width/clip nenhum — resolve o jitter na raiz
+// em vez de contornar com `width`/`clip_to_allocation`. Teto de 99.9 em
+// cada unidade (decisão explícita do usuário: tráfego acima de 99.9MB/s
+// é exibido como "99.9MB/s", sem crescer pra GB/s).
+function formatRateFixed(bytesPerSec) {
+    const b = Math.max(0, bytesPerSec);
+    const kbps = b / 1024;
+    if (kbps < 100)
+        return Math.min(99.9, kbps).toFixed(1).padStart(4, '0') + 'KB/s';
+    const mbps = kbps / 1024;
+    return Math.min(99.9, mbps).toFixed(1).padStart(4, '0') + 'MB/s';
 }
 
 function formatBytes(b) {
@@ -153,21 +175,6 @@ class Indicator extends PanelMenu.Button {
         this._tt0 = 0;
         this._idle0 = 0;
 
-        // Largura FIXA (nunca recalculada por tick, nunca encolhe nem
-        // cresce) dos labels de taxa de rede — pedido explícito do
-        // usuário depois de ver por vídeo que QUALQUER recálculo ao vivo
-        // (mesmo com folga de só 1 caractere) move o ícone/indicador
-        // vizinho sempre que a taxa muda de quantidade de dígitos (ex.:
-        // "3KB/s" → "17KB/s"). Dimensionada pra cobrir uma carga real de
-        // rede (confirmado por teste com download real batendo quase
-        // 16MB/s facilmente — "999KB/s" como teto era baixo demais pra
-        // uso comum), medida ao vivo com Pango em _applyFontSize(). Mesma
-        // largura pras duas linhas. `clip_to_allocation: true` no label
-        // (ver mais abaixo) garante que, mesmo num pico acima disso, o
-        // texto corta em vez de transbordar e empurrar o que vem antes.
-        this._rateLabelWidth = 0;
-        this._rateMeasureLabel = new St.Label({text: ''});
-
         // Altura real do painel, direto da API do GNOME Shell — nada de
         // adivinhar por pixel. O bloco de 2 linhas é travado dentro dela
         // (clip_to_allocation) pra nunca vazar pra fora da faixa escura
@@ -188,7 +195,7 @@ class Indicator extends PanelMenu.Button {
         this._cpuPercentLabel = new St.Label({text: '--%', y_align: Clutter.ActorAlign.CENTER});
         this._cpuBar = new UsageBar(BAR_WIDTH, BAR_HEIGHT);
         this._cpuSep = new St.Label({text: '|', y_align: Clutter.ActorAlign.CENTER});
-        this._uploadLabel = new St.Label({text: '↑ 0B/s', y_align: Clutter.ActorAlign.CENTER, clip_to_allocation: true});
+        this._uploadLabel = new St.Label({text: '↑ 00.0MB/s', y_align: Clutter.ActorAlign.CENTER});
 
         const cpuRow = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, y_expand: false, clip_to_allocation: true, style: 'spacing: 2px;'});
         cpuRow.add_child(this._cpuTag);
@@ -202,7 +209,7 @@ class Indicator extends PanelMenu.Button {
         this._memPercentLabel = new St.Label({text: '--%', y_align: Clutter.ActorAlign.CENTER});
         this._memBar = new UsageBar(BAR_WIDTH, BAR_HEIGHT);
         this._memSep = new St.Label({text: '|', y_align: Clutter.ActorAlign.CENTER});
-        this._downloadLabel = new St.Label({text: '↓ 0B/s', y_align: Clutter.ActorAlign.CENTER, clip_to_allocation: true});
+        this._downloadLabel = new St.Label({text: '↓ 00.0MB/s', y_align: Clutter.ActorAlign.CENTER});
 
         const memRow = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, y_expand: false, clip_to_allocation: true, style: 'spacing: 2px;'});
         memRow.add_child(this._memTag);
@@ -240,19 +247,13 @@ class Indicator extends PanelMenu.Button {
         this._cpuSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
         this._memTag.set_style(`opacity: 0.7; font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 1px;`);
         this._memSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
-        // Tamanho de fonte mudou: remede a largura fixa do cenário comum
-        // ("99.9MB/s", cobre tráfego de rede real moderno — não o antigo
-        // "999KB/s", baixo demais) nesse novo tamanho, com Pango de
-        // verdade (não estimativa), e usa o mesmo valor fixo pras duas
-        // linhas — upload e download, sem exceção, sem recálculo por
-        // tick.
-        this._rateMeasureLabel.set_style(`font-size: ${em}em;`);
-        this._rateMeasureLabel.text = '↑ 99.9MB/s';
-        this._rateMeasureLabel.ensure_style();
-        const [, worstCaseW] = this._rateMeasureLabel.get_preferred_width(-1);
-        this._rateLabelWidth = Math.ceil(worstCaseW) + 1; // +1px de folga de arredondamento
-        this._uploadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
-        this._downloadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
+        // Taxa de rede: formato fixo "DD.DMB/s" (função formatRateFixed)
+        // garante que o texto NUNCA muda de tamanho, então o label não
+        // precisa de width/clip nenhum — só reaplica a fonte (mono, por
+        // segurança: dígitos como "1" podem renderizar mais estreitos
+        // que "8"/"9" numa fonte proporcional, ver lição no skill).
+        this._uploadLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace;`);
+        this._downloadLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace;`);
         // Os labels de percentual têm a cor recalculada em _refresh(), mas
         // precisam de um estilo inicial aqui pra não ficarem sem largura
         // fixa antes do primeiro tick.
@@ -350,20 +351,14 @@ class Indicator extends PanelMenu.Button {
         this._cpuPercentLabel.text = `${cpuPercent}%`;
         this._cpuPercentLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 2px; width: ${PERCENT_LABEL_WIDTH}px; text-align: right; color: ${levelColorFor(cpuPercent)};`);
         this._cpuBar.setPercent(cpuPercent);
-        // Largura fixa (this._rateLabelWidth, calculada uma vez em
-        // _applyFontSize() pro cenário comum "999KB/s") — nunca
-        // recalculada por tick, pra garantir zero movimento do que vem
-        // depois (ícones do sistema), por pedido explícito do usuário
-        // após confirmar por vídeo que qualquer recálculo ao vivo (mesmo
-        // com folga pequena) movia o indicador vizinho.
-        this._uploadLabel.text = `↑ ${formatRate(net.ubs)}`;
-        this._uploadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
+        // Formato "DD.DMB/s" sempre do mesmo tamanho — não precisa
+        // reaplicar width nenhum por tick.
+        this._uploadLabel.text = `↑ ${formatRateFixed(net.ubs)}`;
 
         this._memPercentLabel.text = `${mem.percent}%`;
         this._memPercentLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 2px; width: ${PERCENT_LABEL_WIDTH}px; text-align: right; color: ${levelColorFor(mem.percent)};`);
         this._memBar.setPercent(mem.percent);
-        this._downloadLabel.text = `↓ ${formatRate(net.dbs)}`;
-        this._downloadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
+        this._downloadLabel.text = `↓ ${formatRateFixed(net.dbs)}`;
 
         this._uptimeItem.label.text = `Uptime: ${this._uptime()}`;
         this._memDetailItem.label.text = `Memória: ${formatBytes(mem.usedKb * 1024)} / ${formatBytes(mem.totalKb * 1024)}`;
@@ -380,10 +375,6 @@ class Indicator extends PanelMenu.Button {
             this._settingsChangedId = null;
         }
         this._settings = null;
-        if (this._rateMeasureLabel) {
-            this._rateMeasureLabel.destroy();
-            this._rateMeasureLabel = null;
-        }
         super.destroy();
     }
 });
