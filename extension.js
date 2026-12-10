@@ -9,6 +9,12 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+// Basimon — monitor de CPU, memória e rede para a barra superior do
+// GNOME Shell. Originado como fork de CMUD, de sonichy
+// (https://github.com/sonichy/GNOME_extension/tree/master/CMUD%40sonichy),
+// mas reescrito: barras de gradiente, layout de duas linhas, largura de
+// texto fixa para a taxa de rede e preferências de tamanho de fonte.
+//
 // Barra de progresso em gradiente verde→amarelo→vermelho. Desenha só a
 // fatia do gradiente até o percentual atual (nunca o gradiente inteiro
 // com uma máscara translúcida por cima — isso faz a barra parecer sempre
@@ -128,12 +134,11 @@ function formatRate(bytesPerSec) {
 // porque "KB/s" e "MB/s" têm o mesmo tamanho (4 caracteres cada),
 // garantindo que o texto nunca muda de comprimento total mesmo trocando
 // de unidade. Isso preserva precisão no tráfego baixo comum (ficaria
-// tudo "00.0MB/s" se fosse sempre MB/s) sem reintroduzir o jitter.
-// Usada só no indicador do painel: como o texto nunca muda de tamanho,
-// o label não precisa de width/clip nenhum — resolve o jitter na raiz
-// em vez de contornar com `width`/`clip_to_allocation`. Teto de 99.9 em
-// cada unidade (decisão explícita do usuário: tráfego acima de 99.9MB/s
-// é exibido como "99.9MB/s", sem crescer pra GB/s).
+// tudo "00.0MB/s" se fosse sempre MB/s), sem introduzir o jitter que um
+// recálculo de largura por tick causaria. Usada só no indicador do
+// painel: como o texto nunca muda de tamanho, o label não precisa de
+// width/clip nenhum. Teto de 99.9 em cada unidade: tráfego acima de
+// 99.9MB/s é exibido como "99.9MB/s", sem crescer pra GB/s.
 function formatRateFixed(bytesPerSec) {
     const b = Math.max(0, bytesPerSec);
     const kbps = b / 1024;
@@ -249,9 +254,9 @@ class Indicator extends PanelMenu.Button {
         this._memSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
         // Taxa de rede: formato fixo "DD.DMB/s" (função formatRateFixed)
         // garante que o texto NUNCA muda de tamanho, então o label não
-        // precisa de width/clip nenhum — só reaplica a fonte (mono, por
-        // segurança: dígitos como "1" podem renderizar mais estreitos
-        // que "8"/"9" numa fonte proporcional, ver lição no skill).
+        // precisa de width/clip nenhum — só reaplica a fonte mono, por
+        // segurança (dígitos como "1" podem renderizar mais estreitos
+        // que "8"/"9" numa fonte proporcional).
         this._uploadLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace;`);
         this._downloadLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace;`);
         // Os labels de percentual têm a cor recalculada em _refresh(), mas
