@@ -1,0 +1,15 @@
+{
+  "author": "Renato Souza (renatux)",
+  "description": "Monitor de CPU, memória e rede na barra superior do GNOME, com barras de gradiente verde/amarelo/vermelho e taxas de upload/download em tempo real.",
+  "name": "Basimon",
+  "settings-schema": "org.gnome.shell.extensions.basimon",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48"
+  ],
+  "url": "https://github.com/renatux/basimon",
+  "uuid": "basimon@renato.dev",
+  "version": 1
+}
