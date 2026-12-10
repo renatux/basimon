@@ -9,6 +9,11 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+// Promisifica a leitura assíncrona de arquivo (padrão idiomático do
+// GJS) — evita I/O síncrona bloqueando o loop principal do Shell ao ler
+// /proc/*.
+Gio._promisify(Gio.File.prototype, 'load_contents_async');
+
 // Basimon — monitor de CPU, memória e rede para a barra superior do
 // GNOME Shell. Originado como fork de CMUD, de sonichy
 // (https://github.com/sonichy/GNOME_extension/tree/master/CMUD%40sonichy),
@@ -235,9 +240,9 @@ class Indicator extends PanelMenu.Button {
             this._applyFontSize();
         });
 
-        this._refresh();
+        this._refresh().catch(e => logError(e, 'Basimon: falha no refresh inicial'));
         this._timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
-            this._refresh();
+            this._refresh().catch(e => logError(e, 'Basimon: falha no refresh periódico'));
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -287,10 +292,10 @@ class Indicator extends PanelMenu.Button {
         this.menu.addMenuItem(prefsItem);
     }
 
-    _uptime() {
+    async _uptime() {
         try {
             const file = Gio.File.new_for_path('/proc/uptime');
-            const [, contents] = file.load_contents(null);
+            const [contents] = await file.load_contents_async(null);
             const t = new TextDecoder('utf-8').decode(contents).split(' ');
             const tt = Number(t[0]);
             const d = Math.floor(tt / 86400);
@@ -302,9 +307,9 @@ class Indicator extends PanelMenu.Button {
         }
     }
 
-    _net() {
+    async _net() {
         const file = Gio.File.new_for_path('/proc/net/dev');
-        const [, contents] = file.load_contents(null);
+        const [contents] = await file.load_contents_async(null);
         const lines = new TextDecoder('utf-8').decode(contents).trim().split('\n');
         let db = 0, ub = 0;
         for (let i = 2; i < lines.length; i++) {
@@ -319,9 +324,9 @@ class Indicator extends PanelMenu.Button {
         return {db, ub, dbs, ubs};
     }
 
-    _mem() {
+    async _mem() {
         const file = Gio.File.new_for_path('/proc/meminfo');
-        const [, contents] = file.load_contents(null);
+        const [contents] = await file.load_contents_async(null);
         const s = new TextDecoder('utf-8').decode(contents).split('\n');
         const mt = Number(s[0].split(/\s+/)[1]);
         const ma = Number(s[2].split(/\s+/)[1]);
@@ -330,9 +335,9 @@ class Indicator extends PanelMenu.Button {
         return {percent, usedKb: mu, totalKb: mt};
     }
 
-    _cpu() {
+    async _cpu() {
         const file = Gio.File.new_for_path('/proc/stat');
-        const [, contents] = file.load_contents(null);
+        const [contents] = await file.load_contents_async(null);
         const ca = new TextDecoder('utf-8').decode(contents).split('\n')[0].split(/\s+/);
         let tt = 0;
         for (let i = 1; i < ca.length; i++)
@@ -347,10 +352,10 @@ class Indicator extends PanelMenu.Button {
         return percent;
     }
 
-    _refresh() {
-        const net = this._net();
-        const mem = this._mem();
-        const cpuPercent = this._cpu();
+    async _refresh() {
+        const net = await this._net();
+        const mem = await this._mem();
+        const cpuPercent = await this._cpu();
         const em = this._fontSizeEm;
 
         this._cpuPercentLabel.text = `${cpuPercent}%`;
@@ -365,7 +370,7 @@ class Indicator extends PanelMenu.Button {
         this._memBar.setPercent(mem.percent);
         this._downloadLabel.text = `↓ ${formatRateFixed(net.dbs)}`;
 
-        this._uptimeItem.label.text = `Uptime: ${this._uptime()}`;
+        this._uptimeItem.label.text = `Uptime: ${await this._uptime()}`;
         this._memDetailItem.label.text = `Memória: ${formatBytes(mem.usedKb * 1024)} / ${formatBytes(mem.totalKb * 1024)}`;
         this._netTotalItem.label.text = `Total desde o boot: ↑${formatBytes(net.ub)} ↓${formatBytes(net.db)}`;
     }
