@@ -153,6 +153,17 @@ class Indicator extends PanelMenu.Button {
         this._tt0 = 0;
         this._idle0 = 0;
 
+        // Largura FIXA (nunca recalculada por tick, nunca encolhe nem
+        // cresce) dos labels de taxa de rede — pedido explícito do
+        // usuário depois de ver por vídeo que QUALQUER recálculo ao vivo
+        // (mesmo com folga de só 1 caractere) move o ícone/indicador
+        // vizinho sempre que a taxa muda de quantidade de dígitos (ex.:
+        // "3KB/s" → "17KB/s"). Dimensionada pro cenário doméstico comum
+        // ("999KB/s", não o pior caso teórico de MB/s), medida ao vivo
+        // com Pango em _applyFontSize(). Mesma largura pras duas linhas.
+        this._rateLabelWidth = 0;
+        this._rateMeasureLabel = new St.Label({text: ''});
+
         // Altura real do painel, direto da API do GNOME Shell — nada de
         // adivinhar por pixel. O bloco de 2 linhas é travado dentro dela
         // (clip_to_allocation) pra nunca vazar pra fora da faixa escura
@@ -225,11 +236,17 @@ class Indicator extends PanelMenu.Button {
         this._cpuSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
         this._memTag.set_style(`opacity: 0.7; font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 1px;`);
         this._memSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
-        // Sem largura fixa nos labels de taxa: o texto termina exatamente
-        // no último caractere (zero espaço reservado), aceitando que o
-        // painel pode "pular" levemente quando a taxa muda de tamanho.
-        this._uploadLabel.set_style(`font-size: ${em}em;`);
-        this._downloadLabel.set_style(`font-size: ${em}em;`);
+        // Tamanho de fonte mudou: remede a largura fixa do cenário comum
+        // ("999KB/s") nesse novo tamanho, com Pango de verdade (não
+        // estimativa), e usa o mesmo valor fixo pras duas linhas —
+        // upload e download, sem exceção, sem recálculo por tick.
+        this._rateMeasureLabel.set_style(`font-size: ${em}em;`);
+        this._rateMeasureLabel.text = '↑ 999KB/s';
+        this._rateMeasureLabel.ensure_style();
+        const [, worstCaseW] = this._rateMeasureLabel.get_preferred_width(-1);
+        this._rateLabelWidth = Math.ceil(worstCaseW) + 1; // +1px de folga de arredondamento
+        this._uploadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
+        this._downloadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
         // Os labels de percentual têm a cor recalculada em _refresh(), mas
         // precisam de um estilo inicial aqui pra não ficarem sem largura
         // fixa antes do primeiro tick.
@@ -327,12 +344,20 @@ class Indicator extends PanelMenu.Button {
         this._cpuPercentLabel.text = `${cpuPercent}%`;
         this._cpuPercentLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 2px; width: ${PERCENT_LABEL_WIDTH}px; text-align: right; color: ${levelColorFor(cpuPercent)};`);
         this._cpuBar.setPercent(cpuPercent);
+        // Largura fixa (this._rateLabelWidth, calculada uma vez em
+        // _applyFontSize() pro cenário comum "999KB/s") — nunca
+        // recalculada por tick, pra garantir zero movimento do que vem
+        // depois (ícones do sistema), por pedido explícito do usuário
+        // após confirmar por vídeo que qualquer recálculo ao vivo (mesmo
+        // com folga pequena) movia o indicador vizinho.
         this._uploadLabel.text = `↑ ${formatRate(net.ubs)}`;
+        this._uploadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
 
         this._memPercentLabel.text = `${mem.percent}%`;
         this._memPercentLabel.set_style(`font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 2px; width: ${PERCENT_LABEL_WIDTH}px; text-align: right; color: ${levelColorFor(mem.percent)};`);
         this._memBar.setPercent(mem.percent);
         this._downloadLabel.text = `↓ ${formatRate(net.dbs)}`;
+        this._downloadLabel.set_style(`font-size: ${em}em; width: ${this._rateLabelWidth}px; text-align: left;`);
 
         this._uptimeItem.label.text = `Uptime: ${this._uptime()}`;
         this._memDetailItem.label.text = `Memória: ${formatBytes(mem.usedKb * 1024)} / ${formatBytes(mem.totalKb * 1024)}`;
@@ -349,6 +374,10 @@ class Indicator extends PanelMenu.Button {
             this._settingsChangedId = null;
         }
         this._settings = null;
+        if (this._rateMeasureLabel) {
+            this._rateMeasureLabel.destroy();
+            this._rateMeasureLabel = null;
+        }
         super.destroy();
     }
 });
