@@ -158,9 +158,13 @@ class Indicator extends PanelMenu.Button {
         // usuário depois de ver por vídeo que QUALQUER recálculo ao vivo
         // (mesmo com folga de só 1 caractere) move o ícone/indicador
         // vizinho sempre que a taxa muda de quantidade de dígitos (ex.:
-        // "3KB/s" → "17KB/s"). Dimensionada pro cenário doméstico comum
-        // ("999KB/s", não o pior caso teórico de MB/s), medida ao vivo
-        // com Pango em _applyFontSize(). Mesma largura pras duas linhas.
+        // "3KB/s" → "17KB/s"). Dimensionada pra cobrir uma carga real de
+        // rede (confirmado por teste com download real batendo quase
+        // 16MB/s facilmente — "999KB/s" como teto era baixo demais pra
+        // uso comum), medida ao vivo com Pango em _applyFontSize(). Mesma
+        // largura pras duas linhas. `clip_to_allocation: true` no label
+        // (ver mais abaixo) garante que, mesmo num pico acima disso, o
+        // texto corta em vez de transbordar e empurrar o que vem antes.
         this._rateLabelWidth = 0;
         this._rateMeasureLabel = new St.Label({text: ''});
 
@@ -184,7 +188,7 @@ class Indicator extends PanelMenu.Button {
         this._cpuPercentLabel = new St.Label({text: '--%', y_align: Clutter.ActorAlign.CENTER});
         this._cpuBar = new UsageBar(BAR_WIDTH, BAR_HEIGHT);
         this._cpuSep = new St.Label({text: '|', y_align: Clutter.ActorAlign.CENTER});
-        this._uploadLabel = new St.Label({text: '↑ 0B/s', y_align: Clutter.ActorAlign.CENTER});
+        this._uploadLabel = new St.Label({text: '↑ 0B/s', y_align: Clutter.ActorAlign.CENTER, clip_to_allocation: true});
 
         const cpuRow = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, y_expand: false, clip_to_allocation: true, style: 'spacing: 2px;'});
         cpuRow.add_child(this._cpuTag);
@@ -198,7 +202,7 @@ class Indicator extends PanelMenu.Button {
         this._memPercentLabel = new St.Label({text: '--%', y_align: Clutter.ActorAlign.CENTER});
         this._memBar = new UsageBar(BAR_WIDTH, BAR_HEIGHT);
         this._memSep = new St.Label({text: '|', y_align: Clutter.ActorAlign.CENTER});
-        this._downloadLabel = new St.Label({text: '↓ 0B/s', y_align: Clutter.ActorAlign.CENTER});
+        this._downloadLabel = new St.Label({text: '↓ 0B/s', y_align: Clutter.ActorAlign.CENTER, clip_to_allocation: true});
 
         const memRow = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, y_expand: false, clip_to_allocation: true, style: 'spacing: 2px;'});
         memRow.add_child(this._memTag);
@@ -237,11 +241,13 @@ class Indicator extends PanelMenu.Button {
         this._memTag.set_style(`opacity: 0.7; font-size: ${em}em; font-family: 'Noto Mono', monospace; margin-right: 1px;`);
         this._memSep.set_style(`opacity: 0.4; font-size: ${em}em; margin: 0 2px;`);
         // Tamanho de fonte mudou: remede a largura fixa do cenário comum
-        // ("999KB/s") nesse novo tamanho, com Pango de verdade (não
-        // estimativa), e usa o mesmo valor fixo pras duas linhas —
-        // upload e download, sem exceção, sem recálculo por tick.
+        // ("99.9MB/s", cobre tráfego de rede real moderno — não o antigo
+        // "999KB/s", baixo demais) nesse novo tamanho, com Pango de
+        // verdade (não estimativa), e usa o mesmo valor fixo pras duas
+        // linhas — upload e download, sem exceção, sem recálculo por
+        // tick.
         this._rateMeasureLabel.set_style(`font-size: ${em}em;`);
-        this._rateMeasureLabel.text = '↑ 999KB/s';
+        this._rateMeasureLabel.text = '↑ 99.9MB/s';
         this._rateMeasureLabel.ensure_style();
         const [, worstCaseW] = this._rateMeasureLabel.get_preferred_width(-1);
         this._rateLabelWidth = Math.ceil(worstCaseW) + 1; // +1px de folga de arredondamento
